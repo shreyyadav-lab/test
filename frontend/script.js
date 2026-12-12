@@ -1,17 +1,40 @@
+ 
+const API_URL = "http://127.0.0.1:5000/api/tasks";
 
 const taskForm = document.getElementById("taskForm");
 const taskInput = document.getElementById("taskInput");
 const taskList = document.getElementById("taskList");
 
-let tasks = JSON.parse(localStorage.getItem("tasks")) || [];
+let tasks = [];
 
 document.getElementById("currentDate").textContent =
     new Date().toDateString();
 
-function saveTasks() {
-    localStorage.setItem("tasks", JSON.stringify(tasks));
+// Handle API responses
+async function apiRequest(url, options = {}) {
+    const response = await fetch(url, options);
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(data.error || "Something went wrong");
+    }
+
+    return data;
 }
 
+// Load tasks from Flask
+async function loadTasks() {
+    try {
+        tasks = await apiRequest(API_URL);
+        displayTasks();
+    } catch (error) {
+        console.error("Loading error:", error);
+        alert("Could not load tasks. Check whether Flask is running.");
+    }
+}
+
+// Update dashboard statistics
 function updateStats() {
     const completed = tasks.filter(task => task.completed).length;
     const pending = tasks.length - completed;
@@ -21,6 +44,7 @@ function updateStats() {
     document.getElementById("completedTasks").textContent = completed;
 }
 
+// Display tasks
 function displayTasks() {
     taskList.innerHTML = "";
 
@@ -42,24 +66,44 @@ function displayTasks() {
         const actions = document.createElement("div");
         actions.className = "task-actions";
 
+        // Complete / Undo button
         const completeBtn = document.createElement("button");
         completeBtn.className = "complete-btn";
         completeBtn.textContent = task.completed ? "Undo" : "Complete";
 
-        completeBtn.addEventListener("click", () => {
-            task.completed = !task.completed;
-            saveTasks();
-            displayTasks();
+        completeBtn.addEventListener("click", async () => {
+            try {
+                await apiRequest(`${API_URL}/${task.id}`, {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        completed: !task.completed
+                    })
+                });
+
+                await loadTasks();
+            } catch (error) {
+                alert(error.message);
+            }
         });
 
+        // Delete button
         const deleteBtn = document.createElement("button");
         deleteBtn.className = "delete-btn";
         deleteBtn.textContent = "Delete";
 
-        deleteBtn.addEventListener("click", () => {
-            tasks = tasks.filter(item => item.id !== task.id);
-            saveTasks();
-            displayTasks();
+        deleteBtn.addEventListener("click", async () => {
+            try {
+                await apiRequest(`${API_URL}/${task.id}`, {
+                    method: "DELETE"
+                });
+
+                await loadTasks();
+            } catch (error) {
+                alert(error.message);
+            }
         });
 
         actions.append(completeBtn, deleteBtn);
@@ -70,25 +114,32 @@ function displayTasks() {
     updateStats();
 }
 
-taskForm.addEventListener("submit", function(event) {
+// Add new task
+taskForm.addEventListener("submit", async function(event) {
     event.preventDefault();
 
     const taskName = taskInput.value.trim();
 
     if (taskName === "") return;
 
-    const newTask = {
-        id: Date.now(),
-        name: taskName,
-        completed: false
-    };
+    try {
+        await apiRequest(API_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                name: taskName
+            })
+        });
 
-    tasks.push(newTask);
+        taskInput.value = "";
+        await loadTasks();
 
-    saveTasks();
-    displayTasks();
-
-    taskInput.value = "";
+    } catch (error) {
+        alert(error.message);
+    }
 });
 
-displayTasks();
+// Load tasks when page opens
+loadTasks();
